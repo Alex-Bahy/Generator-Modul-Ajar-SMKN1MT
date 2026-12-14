@@ -164,6 +164,18 @@
             border-collapse: collapse;
             margin: 12px 0 16px 0;
             font-size: 10.5pt;
+            page-break-inside: auto;
+        }
+
+        .a4-paper-sheet tr {
+            page-break-inside: avoid;
+            break-inside: avoid;
+        }
+
+        .a4-paper-sheet h2,
+        .a4-paper-sheet h3 {
+            page-break-after: avoid;
+            break-after: avoid;
         }
 
         .a4-paper-sheet th,
@@ -2389,15 +2401,15 @@ Kembalikan JSON valid dengan struktur persis berikut:
             const storedSections = AppState.generatedSections[docKey] || {};
 
             const headerHtml = `
-                <div style="border-bottom: 3px double #1e3a8a; padding-bottom: 12px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center;">
+                <div data-doc-kop="true" style="border-bottom: 3px double #1e3a8a; padding-bottom: 12px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px;">
                     <div>
-                        <div style="font-size: 10pt; font-weight: 700; color: #0369a1; letter-spacing: 0.05em;">PEMERINTAH PROVINSI MALUKU • DINAS PENDIDIKAN DAN KEBUDAYAAN</div>
-                        <div style="font-size: 14pt; font-weight: 800; color: #0f172a; margin-top: 2px;">${escapeHtml(d.namaSekolah.toUpperCase())}</div>
-                        <div style="font-size: 9.5pt; color: #475569;">Perangkat Ajar Terpadu Kurikulum Merdeka &amp; Pembelajaran Mendalam (Deep Learning)</div>
+                        <div data-kop-gov="true" style="font-size: 9.5pt; font-weight: 700; color: #0369a1; letter-spacing: 0.04em;">PEMERINTAH PROVINSI MALUKU • DINAS PENDIDIKAN DAN KEBUDAYAAN</div>
+                        <div data-kop-school="true" style="font-size: 14pt; font-weight: 800; color: #0f172a; margin-top: 2px;">${escapeHtml(d.namaSekolah.toUpperCase())}</div>
+                        <div data-kop-sub="true" style="font-size: 9.5pt; color: #475569;">Perangkat Ajar Terpadu Kurikulum Merdeka &amp; Pembelajaran Mendalam (Deep Learning)</div>
                     </div>
-                    <div style="background: #eff6ff; border: 1px solid #bfdbfe; padding: 6px 12px; border-radius: 6px; text-align: right;">
-                        <div style="font-size: 9pt; font-weight: 700; color: #1e3a8a;">DOKUMEN 0${def.num}</div>
-                        <div style="font-size: 10.5pt; font-weight: 800; color: #6d28d9;">${escapeHtml(def.title.toUpperCase())}</div>
+                    <div data-kop-badge="true" style="background: #eff6ff; border: 1px solid #bfdbfe; padding: 8px 14px; border-radius: 8px; text-align: right; min-width: 155px;">
+                        <div data-badge-num="true" style="font-size: 8.5pt; font-weight: 700; color: #1e3a8a;">DOKUMEN 0${def.num}</div>
+                        <div data-badge-title="true" style="font-size: 10.5pt; font-weight: 800; color: #6d28d9;">${escapeHtml(def.title.toUpperCase())}</div>
                     </div>
                 </div>
 
@@ -2710,7 +2722,10 @@ Kembalikan JSON valid dengan struktur persis berikut:
             const clone = sheet.cloneNode(true);
             clone.style.width = "794px";
             clone.style.maxWidth = "794px";
+            clone.style.minHeight = "auto";
+            clone.style.padding = "24px 32px";
             clone.style.boxShadow = "none";
+            clone.style.borderRadius = "0";
             clone.classList.remove("a4-editing-active");
 
             const wrapper = document.createElement("div");
@@ -2723,10 +2738,11 @@ Kembalikan JSON valid dengan struktur persis berikut:
             showToast("Menyiapkan file PDF A4...", "info");
             try {
                 await html2pdf().set({
-                    margin: [12, 14, 12, 14],
+                    margin: [14, 14, 16, 14],
                     filename,
                     image: { type: "jpeg", quality: 0.98 },
-                    html2canvas: { scale: 2, useCORS: true },
+                    html2canvas: { scale: 2, useCORS: true, letterRendering: true },
+                    pagebreak: { mode: ["css", "legacy"], avoid: ["tr", "h2", "h3"] },
                     jsPDF: { unit: "mm", format: "a4", orientation: "portrait" }
                 }).from(clone).save();
                 showToast("File PDF berhasil diunduh!", "success");
@@ -2734,17 +2750,110 @@ Kembalikan JSON valid dengan struktur persis berikut:
                 wrapper.remove();
             }
         }
+        function buildKopHeaderWordXml(kopEl) {
+            const gov = escapeXml(kopEl.querySelector("[data-kop-gov]")?.innerText.trim() || "PEMERINTAH PROVINSI MALUKU • DINAS PENDIDIKAN DAN KEBUDAYAAN");
+            const school = escapeXml(kopEl.querySelector("[data-kop-school]")?.innerText.trim() || "SMK NEGERI 1 MALUKU TENGAH");
+            const sub = escapeXml(kopEl.querySelector("[data-kop-sub]")?.innerText.trim() || "Perangkat Ajar Terpadu Kurikulum Merdeka");
+            const badgeNum = escapeXml(kopEl.querySelector("[data-badge-num]")?.innerText.trim() || "DOKUMEN");
+            const badgeTitle = escapeXml(kopEl.querySelector("[data-badge-title]")?.innerText.trim() || "PERANGKAT AJAR");
 
-        async function downloadActiveAsDocx() {
-            const d = collectFormData();
-            const sheet = document.getElementById("a4DocumentSheet");
-            if (!sheet) return;
-            const title = AppState.isCompiledView ? "Kompilasi_Perangkat_Ajar" : AppState.activeDocTab;
-            const filename = `${title}_${d.mataPelajaran.replace(/[^a-zA-Z0-9]+/g, "_")}_SMKN1_Malteng.docx`;
+            return `<w:tbl>
+  <w:tblPr>
+    <w:tblW w:w="5000" w:type="pct"/>
+    <w:tblBorders>
+      <w:top w:val="none"/><w:left w:val="none"/><w:right w:val="none"/><w:insideH w:val="none"/><w:insideV w:val="none"/>
+      <w:bottom w:val="double" w:sz="12" w:color="1E3A8A"/>
+    </w:tblBorders>
+  </w:tblPr>
+  <w:tr>
+    <w:tc>
+      <w:tcPr><w:tcW w:w="3600" w:type="pct"/><w:tcMar><w:bottom w:w="140" w:type="dxa"/></w:tcMar></w:tcPr>
+      <w:p><w:pPr><w:spacing w:after="20"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="18"/><w:color w:val="0369A1"/></w:rPr><w:t>${gov}</w:t></w:r></w:p>
+      <w:p><w:pPr><w:spacing w:after="20"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="28"/><w:color w:val="0F172A"/></w:rPr><w:t>${school}</w:t></w:r></w:p>
+      <w:p><w:pPr><w:spacing w:after="40"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="18"/><w:color w:val="475569"/></w:rPr><w:t>${sub}</w:t></w:r></w:p>
+    </w:tc>
+    <w:tc>
+      <w:tcPr>
+        <w:tcW w:w="1400" w:type="pct"/>
+        <w:shd w:val="clear" w:color="auto" w:fill="EFF6FF"/>
+        <w:tcBorders>
+          <w:top w:val="single" w:sz="6" w:color="BFDBFE"/><w:left w:val="single" w:sz="6" w:color="BFDBFE"/>
+          <w:bottom w:val="single" w:sz="6" w:color="BFDBFE"/><w:right w:val="single" w:sz="6" w:color="BFDBFE"/>
+        </w:tcBorders>
+        <w:tcMar><w:top w:w="100" w:type="dxa"/><w:bottom w:w="100" w:type="dxa"/><w:left w:w="140" w:type="dxa"/><w:right w:w="140" w:type="dxa"/></w:tcMar>
+      </w:tcPr>
+      <w:p><w:pPr><w:jc w:val="right"/><w:spacing w:after="20"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="17"/><w:color w:val="1E3A8A"/></w:rPr><w:t>${badgeNum}</w:t></w:r></w:p>
+      <w:p><w:pPr><w:jc w:val="right"/><w:spacing w:after="0"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="21"/><w:color w:val="6D28D9"/></w:rPr><w:t>${badgeTitle}</w:t></w:r></w:p>
+    </w:tc>
+  </w:tr>
+</w:tbl><w:p><w:pPr><w:spacing w:after="80"/></w:pPr></w:p>`;
+        }
 
-            const blob = await buildRealDocxBlobFromHtml(sheet.innerHTML, d.namaSekolah);
-            triggerBrowserDownload(blob, filename);
-            showToast("Dokumen Word (.DOCX) berhasil diunduh!", "success");
+        function convertHtmlNodesToWordprocessingXml(root) {
+            let out = "";
+            const walk = (el) => {
+                el.childNodes.forEach(node => {
+                    if (node.nodeType !== Node.ELEMENT_NODE) return;
+                    if (node.getAttribute("data-doc-kop") === "true") {
+                        out += buildKopHeaderWordXml(node);
+                        return;
+                    }
+                    const tag = node.tagName.toUpperCase();
+                    if (tag === "HR") {
+                        out += `<w:p><w:pPr><w:pageBreakBefore/></w:pPr></w:p>`;
+                    } else if (tag === "H1" || tag === "H2" || tag === "H3") {
+                        const sz = tag === "H1" ? "28" : tag === "H2" ? "24" : "23";
+                        const color = tag === "H2" ? `<w:color w:val="1E3A8A"/>` : (tag === "H3" ? `<w:color w:val="312E81"/>` : "");
+                        const pBdr = tag === "H2" ? `<w:pBdr><w:bottom w:val="single" w:sz="8" w:space="4" w:color="CBD5E1"/></w:pBdr>` : "";
+                        out += `<w:p><w:pPr><w:keepNext/>${pBdr}<w:spacing w:before="220" w:after="100"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="${sz}"/>${color}</w:rPr><w:t>${escapeXml(node.innerText.trim())}</w:t></w:r></w:p>`;
+                    } else if (tag === "P") {
+                        const runs = inlineRunsToWordXml(node);
+                        if (runs) out += `<w:p><w:pPr><w:jc w:val="both"/><w:spacing w:after="110" w:line="276" w:lineRule="auto"/></w:pPr>${runs}</w:p>`;
+                    } else if (tag === "UL" || tag === "OL") {
+                        Array.from(node.children).forEach((li, idx) => {
+                            const bullet = tag === "OL" ? `${idx + 1}. ` : "• ";
+                            const runs = inlineRunsToWordXml(li);
+                            out += `<w:p><w:pPr><w:jc w:val="both"/><w:ind w:left="420" w:hanging="220"/><w:spacing w:after="70" w:line="264" w:lineRule="auto"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="23"/></w:rPr><w:t xml:space="preserve">${bullet}</w:t></w:r>${runs}</w:p>`;
+                        });
+                    } else if (tag === "TABLE") {
+                        out += convertTableToWordXml(node);
+                    } else {
+                        const styleAttr = node.getAttribute("style") || "";
+                        if (styleAttr.includes("page-break-before: always")) {
+                            out += `<w:p><w:pPr><w:pageBreakBefore/></w:pPr></w:p>`;
+                        }
+                        walk(node);
+                    }
+                });
+            };
+            walk(root);
+            return out || `<w:p><w:r><w:t>Perangkat Ajar SMK Negeri 1 Maluku Tengah</w:t></w:r></w:p>`;
+        }
+
+        function convertTableToWordXml(tableEl) {
+            const rows = Array.from(tableEl.querySelectorAll("tr"));
+            if (!rows.length) return "";
+            const isBorderless = (tableEl.getAttribute("style") || "").includes("border: none");
+            const borderXml = isBorderless
+                ? `<w:tblBorders><w:top w:val="none"/><w:left w:val="none"/><w:bottom w:val="none"/><w:right w:val="none"/><w:insideH w:val="none"/><w:insideV w:val="none"/></w:tblBorders>`
+                : `<w:tblBorders><w:top w:val="single" w:sz="6" w:color="475569"/><w:left w:val="single" w:sz="6" w:color="475569"/><w:bottom w:val="single" w:sz="6" w:color="475569"/><w:right w:val="single" w:sz="6" w:color="475569"/><w:insideH w:val="single" w:sz="6" w:color="475569"/><w:insideV w:val="single" w:sz="6" w:color="475569"/></w:tblBorders>`;
+
+            let rowsXml = rows.map(tr => {
+                const isHeaderRow = Boolean(tr.querySelector("th")) && tr.children.length > 2;
+                const trPr = `<w:trPr><w:cantSplit/>${isHeaderRow ? "<w:tblHeader/>" : ""}</w:trPr>`;
+                const cells = Array.from(tr.children).map(cell => {
+                    const isTh = cell.tagName.toUpperCase() === "TH";
+                    const colspan = parseInt(cell.getAttribute("colspan") || "1", 10);
+                    const gridSpan = colspan > 1 ? `<w:gridSpan w:val="${colspan}"/>` : "";
+                    const shd = isTh ? `<w:shd w:val="clear" w:color="auto" w:fill="EFF6FF"/>` : "";
+                    const align = isBorderless ? `<w:jc w:val="center"/>` : "";
+                    const runs = inlineRunsToWordXml(cell, isTh, false) || `<w:r><w:t xml:space="preserve"> </w:t></w:r>`;
+                    return `<w:tc><w:tcPr>${gridSpan}${shd}<w:vAlign w:val="top"/><w:tcMar><w:top w:w="95" w:type="dxa"/><w:bottom w:w="95" w:type="dxa"/><w:left w:w="130" w:type="dxa"/><w:right w:w="130" w:type="dxa"/></w:tcMar></w:tcPr><w:p><w:pPr>${align}<w:spacing w:after="20" w:line="250" w:lineRule="auto"/></w:pPr>${runs}</w:p></w:tc>`;
+                }).join("");
+                return `<w:tr>${trPr}${cells}</w:tr>`;
+            }).join("");
+
+            return `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/>${borderXml}</w:tblPr>${rowsXml}</w:tbl><w:p><w:pPr><w:spacing w:after="80"/></w:pPr></w:p>`;
         }
 
         async function downloadAllDocumentsAsZip() {
