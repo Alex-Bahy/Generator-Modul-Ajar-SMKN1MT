@@ -684,7 +684,7 @@
                     <div class="space-y-3">
                         <div class="flex items-center justify-between">
                             <label class="block text-xs font-bold uppercase tracking-wide text-slate-700">Upload Dokumen Referensi (Opsional)</label>
-                            <span class="text-[11px] text-slate-500">PDF, DOCX, TXT, PPTX, JPG/PNG</span>
+                            <span class="text-[11px] text-slate-500">PDF, DOCX, TXT, PPTX, JPG/PNG (Maks. 10 MB/file)</span>
                         </div>
                         <div id="dropzoneArea" class="border-2 border-dashed border-slate-300 hover:border-sky-400 rounded-2xl p-5 text-center transition bg-slate-50/70">
                             <input type="file" id="referenceFileInput" multiple accept=".pdf,.doc,.docx,.txt,.ppt,.pptx,.jpg,.jpeg,.png" class="hidden">
@@ -692,7 +692,7 @@
                             <button type="button" onclick="document.getElementById('referenceFileInput').click()" class="mt-2 px-4 py-2 rounded-xl text-xs font-bold bg-sky-600 text-white hover:bg-sky-700 transition">
                                 Pilih Berkas Referensi
                             </button>
-                            <p class="text-[11px] text-slate-400 mt-2">AI hanya menggunakan konten yang benar-benar terbaca dan tidak mengarang isi file yang gagal diproses.</p>
+                            <p class="text-[11px] text-slate-400 mt-2">Ukuran aman: maks. <strong>10 MB per file</strong> (total maks. 15 MB). PDF teks maupun hasil scan otomatis terbaca.</p>
                         </div>
                         <div id="uploadedFilesList" class="space-y-2"></div>
                     </div>
@@ -990,10 +990,6 @@
          JAVASCRIPT APPLICATION LOGIC (COMPLETE & SELF-CONTAINED)
     ====================================================================== -->
     <script>
-        if (window.pdfjsLib) {
-            pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
-        }
-
         /**
          * DATABASE KURIKULUM MERDEKA SMK
          */
@@ -1712,17 +1708,33 @@
         /**
          * UPLOAD MULTI-FILE REFERENSI (PDF, DOCX, TXT, PPTX, JPG/PNG)
          */
+        const MAX_SINGLE_FILE_BYTES = 10 * 1024 * 1024; // 10 MB per file
+        const MAX_TOTAL_FILES_BYTES = 15 * 1024 * 1024; // 15 MB total agar aman di payload Gemini API
+
         async function handleReferenceFilesUpload(fileList) {
             if (!fileList || fileList.length === 0) return;
             for (const file of Array.from(fileList)) {
+                if (file.size > MAX_SINGLE_FILE_BYTES) {
+                    showToast(`Berkas "${file.name}" (${formatBytes(file.size)}) melebihi batas aman 10 MB. Kompres file terlebih dahulu.`, "warning");
+                    continue;
+                }
+
+                const currentTotalBytes = AppState.uploadedReferences.reduce((acc, item) => acc + (item.rawSize || 0), 0);
+                if (currentTotalBytes + file.size > MAX_TOTAL_FILES_BYTES) {
+                    showToast(`Total ukuran seluruh file referensi tidak boleh melebihi 15 MB agar tidak ditolak API AI.`, "warning");
+                    continue;
+                }
+
                 const refObj = {
                     id: "ref_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7),
                     name: file.name,
+                    rawSize: file.size,
                     sizeLabel: formatBytes(file.size),
                     type: file.type,
                     status: "Memproses...",
                     extractedText: "",
-                    imageDataUrl: null
+                    imageDataUrl: null,
+                    pdfDataUrl: null
                 };
                 AppState.uploadedReferences.push(refObj);
                 renderUploadedFilesList();
@@ -1756,18 +1768,43 @@
                         }
                         refObj.extractedText = allSlidesText.join("\n").trim();
                         refObj.status = refObj.extractedText ? `Terbaca (${slideFiles.length} Slide)` : "Slide tanpa teks";
-                    } else if (ext === "pdf" && window.pdfjsLib) {
-                        const arrayBuffer = await file.arrayBuffer();
-                        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-                        let pagesText = [];
-                        const maxPages = Math.min(pdf.numPages, 15);
-                        for (let p = 1; p <= maxPages; p++) {
-                            const page = await pdf.getPage(p);
-                            const content = await page.getTextContent();
-                            pagesText.push(content.items.map(it => it.str).join(" "));
+                    } else if (ext === "pdf") {
+                        let extracted = "";
+                        let pageCountInfo = "";
+                        if (window.pdfjsLib) {
+                            try {
+                                const arrayBuffer = await file.arrayBuffer();
+                                const loadingTask = pdfjsLib.getDocument({
+                                    data: new Uint8Array(arrayBuffer),
+                                    useWorkerFetch: false,
+                                    isEvalSupported: false,
+                                    disableAutoFetch: true
+                                });
+                                const pdf = await loadingTask.promise;
+                                pageCountInfo = `${pdf.numPages} Hal`;
+                                const pagesText = [];
+                                const maxPages = Math.min(pdf.numPages, 25);
+                                for (let p = 1; p <= maxPages; p++) {
+                                    const page = await pdf.getPage(p);
+                                    const content = await page.getTextContent();
+                                    pagesText.push(content.items.map(it => it.str).join(" "));
+                                }
+                                extracted = pagesText.join("\n").trim();
+                            } catch (pdfErr) {
+                                extracted = "";
+                            }
                         }
-                        refObj.extractedText = pagesText.join("\n").trim();
-                        refObj.status = refObj.extractedText ? `Terbaca (${pdf.numPages} Hal)` : "PDF pindaian/gambar (teks tidak terdeteksi)";
+
+                        if (extracted) {
+                            refObj.extractedText = extracted;
+                            refObj.status = `Terbaca (${pageCountInfo})`;
+                        } else {
+                            // Jalur cadangan otomatis: kirim file PDF langsung ke Gemini API (mendukung PDF scan maupun bypass worker)
+                            refObj.pdfDataUrl = await readFileAsDataUrl(file);
+                            refObj.status = pageCountInfo
+                                ? `Siap dibaca AI (${pageCountInfo})`
+                                : "Siap dibaca langsung oleh AI (PDF)";
+                        }
                     } else if (["jpg", "jpeg", "png"].includes(ext)) {
                         refObj.imageDataUrl = await readFileAsDataUrl(file);
                         refObj.status = "Gambar siap (OCR/Visual AI)";
@@ -1775,7 +1812,7 @@
                         refObj.status = "Format biner lama (.doc/.ppt) — konversi ke DOCX/PDF disarankan";
                     }
                 } catch (err) {
-                    refObj.status = "Gagal membaca berkas";
+                    refObj.status = `Gagal membaca berkas: ${err.message || "Berkas rusak/terkunci sandi"}`;
                 }
                 renderUploadedFilesList();
             }
@@ -1917,10 +1954,10 @@
                 if (readableRefs.length > 0) {
                     const combinedRefText = readableRefs.map(r => `--- REFERENSI: ${r.name} ---\n${r.extractedText.slice(0, 8000)}`).join("\n\n");
                     parts.push({ text: `\nGUNAKAN MATERI REFERENSI BERIKUT SEBAGAI DASAR UTAMA (JANGAN MENGARANG ISI REFERENSI YANG TIDAK ADA):\n${combinedRefText}` });
-                }
-                AppState.uploadedReferences.filter(r => r.imageDataUrl).forEach(imgRef => {
-                    const base64 = imgRef.imageDataUrl.split(",")[1];
-                    const mime = imgRef.type || "image/png";
+                AppState.uploadedReferences.filter(r => r.imageDataUrl || r.pdfDataUrl).forEach(binRef => {
+                    const dataUrl = binRef.imageDataUrl || binRef.pdfDataUrl;
+                    const base64 = dataUrl.split(",")[1];
+                    const mime = binRef.pdfDataUrl ? "application/pdf" : (binRef.type || "image/png");
                     if (base64) parts.push({ inlineData: { mimeType: mime, data: base64 } });
                 });
 
