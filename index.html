@@ -901,10 +901,9 @@
                     <div>
                         <label for="geminiModelSelect" class="block text-xs font-bold text-slate-700 mb-1">Model Gemini AI</label>
                         <select id="geminiModelSelect" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold bg-white outline-none">
-                            <option value="gemini-2.5-flash">gemini-2.5-flash (Cepat &amp; Hemat Kuota)</option>
-                            <option value="gemini-3-flash-preview">gemini-3-flash-preview (Generasi Terbaru)</option>
-                            <option value="gemini-2.5-pro">gemini-2.5-pro (Penalaran Mendalam)</option>
-                            <option value="gemini-2.0-flash">gemini-2.0-flash (Stabil)</option>
+                            <option value="gemini-3-flash-preview" selected>gemini-3-flash-preview (Rekomendasi Utama)</option>
+                            <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Cepat &amp; Hemat Kuota)</option>
+                            <option value="gemini-3.1-pro-preview">gemini-3.1-pro-preview (Penalaran Mendalam)</option>
                         </select>
                     </div>
                     <div>
@@ -1144,7 +1143,7 @@
                 mode: "direct",
                 apiKey: "",
                 proxyEndpoint: "",
-                model: "gemini-2.5-flash",
+                model: "gemini-3-flash-preview",
                 timeoutMs: 60000,
                 requestCount: 0,
                 estimatedTokens: 0
@@ -1825,6 +1824,11 @@
                 if (raw) {
                     const parsed = JSON.parse(raw);
                     AppState.aiSettings = { ...AppState.aiSettings, ...parsed };
+                    const deprecatedModels = ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"];
+                    if (deprecatedModels.includes(AppState.aiSettings.model)) {
+                        AppState.aiSettings.model = "gemini-3-flash-preview";
+                        localStorage.setItem(STORAGE_AI_KEY, JSON.stringify(AppState.aiSettings));
+                    }
                 }
             } catch (e) {}
             updateAiStatusUi();
@@ -1834,7 +1838,7 @@
             document.getElementById("aiConnectionMode").value = AppState.aiSettings.mode || "direct";
             document.getElementById("geminiApiKeyInput").value = AppState.aiSettings.apiKey || "";
             document.getElementById("proxyEndpointInput").value = AppState.aiSettings.proxyEndpoint || "";
-            document.getElementById("geminiModelSelect").value = AppState.aiSettings.model || "gemini-2.5-flash";
+            document.getElementById("geminiModelSelect").value = AppState.aiSettings.model || "gemini-3-flash-preview";
             document.getElementById("apiTimeoutSelect").value = String(AppState.aiSettings.timeoutMs || 60000);
             const isProxy = AppState.aiSettings.mode === "proxy";
             document.getElementById("directKeyGroup").classList.toggle("hidden", isProxy);
