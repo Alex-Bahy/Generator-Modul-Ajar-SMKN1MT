@@ -246,7 +246,7 @@
 
                 <!-- Action Toolbar -->
                 <div class="flex flex-wrap items-center gap-2">
-                    <button type="button" id="btnOpenAiSettings" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-900 text-white hover:bg-slate-800 active:scale-[0.98] transition shadow-sm">
+                    <button type="button" id="btnOpenAiSettings" onclick="openAiSettingsModal()" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-900 text-white hover:bg-slate-800 active:scale-[0.98] transition shadow-sm">
                         <span id="headerApiStatusDot" class="w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-white/20"></span>
                         <span>Pengaturan AI</span>
                     </button>
@@ -1954,6 +1954,7 @@
                 if (readableRefs.length > 0) {
                     const combinedRefText = readableRefs.map(r => `--- REFERENSI: ${r.name} ---\n${r.extractedText.slice(0, 8000)}`).join("\n\n");
                     parts.push({ text: `\nGUNAKAN MATERI REFERENSI BERIKUT SEBAGAI DASAR UTAMA (JANGAN MENGARANG ISI REFERENSI YANG TIDAK ADA):\n${combinedRefText}` });
+                }
                 AppState.uploadedReferences.filter(r => r.imageDataUrl || r.pdfDataUrl).forEach(binRef => {
                     const dataUrl = binRef.imageDataUrl || binRef.pdfDataUrl;
                     const base64 = dataUrl.split(",")[1];
