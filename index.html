@@ -2711,7 +2711,9 @@ Kembalikan JSON valid dengan struktur persis berikut:
 
         async function downloadActiveAsPdf() {
             const sheet = document.getElementById("a4DocumentSheet");
-            if (!sheet || !window.html2pdf) {
+            if (!sheet) return;
+            if (!window.html2pdf) {
+                showToast("Library PDF tidak tersedia, membuka dialog Print PDF...", "warning");
                 window.print();
                 return;
             }
@@ -2719,35 +2721,47 @@ Kembalikan JSON valid dengan struktur persis berikut:
             const title = AppState.isCompiledView ? "Kompilasi_5_Dokumen" : AppState.activeDocTab;
             const filename = `${title}_${d.mataPelajaran.replace(/[^a-zA-Z0-9]+/g, "_")}_SMKN1_Malteng.pdf`;
 
+            // Buat overlay visual agar elemen berada di dalam viewport aktif (mencegah hasil PDF kosong pada html2canvas)
+            const overlay = document.createElement("div");
+            overlay.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,0.75);overflow:auto;display:flex;flex-direction:column;align-items:center;padding:24px;";
+
+            const statusPill = document.createElement("div");
+            statusPill.style.cssText = "background:#0f172a;color:#fff;padding:10px 20px;border-radius:9999px;font-size:13px;font-weight:700;margin-bottom:16px;box-shadow:0 8px 20px rgba(0,0,0,0.3);";
+            statusPill.textContent = "Sedang merender dokumen PDF A4, mohon tunggu sebentar...";
+            overlay.appendChild(statusPill);
+
             const clone = sheet.cloneNode(true);
-            clone.style.width = "794px";
-            clone.style.maxWidth = "794px";
-            clone.style.minHeight = "auto";
-            clone.style.padding = "24px 32px";
-            clone.style.boxShadow = "none";
-            clone.style.borderRadius = "0";
+            clone.removeAttribute("id");
+            clone.style.cssText = "width:794px;max-width:794px;min-height:1123px;background:#ffffff;color:#0f172a;padding:36px 44px;box-shadow:none;border-radius:0;margin:0 auto;font-family:'Times New Roman',Cambria,Georgia,serif;font-size:11.5pt;line-height:1.6;";
             clone.classList.remove("a4-editing-active");
+            overlay.appendChild(clone);
+            document.body.appendChild(overlay);
 
-            const wrapper = document.createElement("div");
-            wrapper.style.position = "fixed";
-            wrapper.style.left = "-9999px";
-            wrapper.style.top = "0";
-            wrapper.appendChild(clone);
-            document.body.appendChild(wrapper);
+            // Beri jeda singkat agar DOM dan gaya CSS dirender penuh sebelum ditangkap html2canvas
+            await new Promise(resolve => setTimeout(resolve, 350));
 
-            showToast("Menyiapkan file PDF A4...", "info");
             try {
                 await html2pdf().set({
-                    margin: [14, 14, 16, 14],
+                    margin: [12, 12, 14, 12],
                     filename,
                     image: { type: "jpeg", quality: 0.98 },
-                    html2canvas: { scale: 2, useCORS: true, letterRendering: true },
+                    html2canvas: {
+                        scale: 2,
+                        useCORS: true,
+                        backgroundColor: "#ffffff",
+                        scrollX: 0,
+                        scrollY: 0,
+                        windowWidth: 900
+                    },
                     pagebreak: { mode: ["css", "legacy"], avoid: ["tr", "h2", "h3"] },
                     jsPDF: { unit: "mm", format: "a4", orientation: "portrait" }
                 }).from(clone).save();
-                showToast("File PDF berhasil diunduh!", "success");
+                showToast("File PDF A4 berhasil diunduh dengan lengkap!", "success");
+            } catch (err) {
+                showToast(`Gagal membuat PDF langsung (${err.message}). Membuka Print Save as PDF...`, "warning");
+                window.print();
             } finally {
-                wrapper.remove();
+                overlay.remove();
             }
         }
 
@@ -2817,8 +2831,20 @@ Kembalikan JSON valid dengan struktur persis berikut:
 
         function convertHtmlNodesToWordprocessingXml(root) {
             let out = "";
+            const normalizeSentenceSpacing = (text) => String(text || "")
+                .replace(/\s+/g, " ")
+                .replace(/\s+([.,;:!?])/g, "$1")
+                .trim();
+
             const walk = (el) => {
                 el.childNodes.forEach(node => {
+                    if (node.nodeType === Node.TEXT_NODE) {
+                        const cleanTxt = normalizeSentenceSpacing(node.textContent);
+                        if (cleanTxt) {
+                            out += `<w:p><w:pPr><w:jc w:val="both"/><w:spacing w:after="110" w:line="288" w:lineRule="auto"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="23"/></w:rPr><w:t xml:space="preserve">${escapeXml(cleanTxt)}</w:t></w:r></w:p>`;
+                        }
+                        return;
+                    }
                     if (node.nodeType !== Node.ELEMENT_NODE) return;
                     if (node.getAttribute("data-doc-kop") === "true") {
                         out += buildKopHeaderWordXml(node);
@@ -2831,15 +2857,24 @@ Kembalikan JSON valid dengan struktur persis berikut:
                         const sz = tag === "H1" ? "28" : tag === "H2" ? "24" : "23";
                         const color = tag === "H2" ? `<w:color w:val="1E3A8A"/>` : (tag === "H3" ? `<w:color w:val="312E81"/>` : "");
                         const pBdr = tag === "H2" ? `<w:pBdr><w:bottom w:val="single" w:sz="8" w:space="4" w:color="CBD5E1"/></w:pBdr>` : "";
-                        out += `<w:p><w:pPr><w:keepNext/>${pBdr}<w:spacing w:before="220" w:after="100"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="${sz}"/>${color}</w:rPr><w:t>${escapeXml(node.innerText.trim())}</w:t></w:r></w:p>`;
-                    } else if (tag === "P") {
+                        const headingText = normalizeSentenceSpacing(node.innerText);
+                        if (headingText) {
+                            out += `<w:p><w:pPr><w:keepNext/>${pBdr}<w:spacing w:before="220" w:after="100"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="${sz}"/>${color}</w:rPr><w:t>${escapeXml(headingText)}</w:t></w:r></w:p>`;
+                        }
+                    } else if (tag === "P" || tag === "BLOCKQUOTE") {
                         const runs = inlineRunsToWordXml(node);
-                        if (runs) out += `<w:p><w:pPr><w:jc w:val="both"/><w:spacing w:after="110" w:line="276" w:lineRule="auto"/></w:pPr>${runs}</w:p>`;
+                        if (runs) {
+                            const leftIndent = tag === "BLOCKQUOTE" ? `<w:ind w:left="360"/>` : "";
+                            out += `<w:p><w:pPr><w:jc w:val="both"/>${leftIndent}<w:spacing w:after="115" w:line="288" w:lineRule="auto"/></w:pPr>${runs}</w:p>`;
+                        }
                     } else if (tag === "UL" || tag === "OL") {
                         Array.from(node.children).forEach((li, idx) => {
+                            if (li.tagName.toUpperCase() !== "LI") return;
                             const bullet = tag === "OL" ? `${idx + 1}. ` : "• ";
                             const runs = inlineRunsToWordXml(li);
-                            out += `<w:p><w:pPr><w:jc w:val="both"/><w:ind w:left="420" w:hanging="220"/><w:spacing w:after="70" w:line="264" w:lineRule="auto"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="23"/></w:rPr><w:t xml:space="preserve">${bullet}</w:t></w:r>${runs}</w:p>`;
+                            if (runs) {
+                                out += `<w:p><w:pPr><w:jc w:val="both"/><w:ind w:left="420" w:hanging="240"/><w:spacing w:after="80" w:line="276" w:lineRule="auto"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="23"/></w:rPr><w:t xml:space="preserve">${bullet}</w:t></w:r>${runs}</w:p>`;
+                            }
                         });
                     } else if (tag === "TABLE") {
                         out += convertTableToWordXml(node);
@@ -3001,25 +3036,52 @@ Kembalikan JSON valid dengan struktur persis berikut:
         }
 
         function inlineRunsToWordXml(node, bold = false, italic = false) {
+            const tokens = [];
+            const collectTokens = (el, isB, isI) => {
+                el.childNodes.forEach(child => {
+                    if (child.nodeType === Node.TEXT_NODE) {
+                        const raw = child.textContent.replace(/[\r\n\t]+/g, " ");
+                        if (raw) {
+                            tokens.push({ type: "text", text: raw, bold: isB, italic: isI });
+                        }
+                    } else if (child.nodeType === Node.ELEMENT_NODE) {
+                        const tag = child.tagName.toUpperCase();
+                        if (tag === "BR") {
+                            tokens.push({ type: "br" });
+                        } else {
+                            collectTokens(
+                                child,
+                                isB || tag === "B" || tag === "STRONG",
+                                isI || tag === "I" || tag === "EM"
+                            );
+                        }
+                    }
+                });
+            };
+            collectTokens(node, bold, italic);
+
             let xml = "";
-            node.childNodes.forEach(child => {
-                if (child.nodeType === Node.TEXT_NODE) {
-                    const txt = child.textContent.replace(/\s+/g, " ");
-                    if (txt) {
-                        const rPr = `<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="23"/>${bold ? "<w:b/>" : ""}${italic ? "<w:i/>" : ""}</w:rPr>`;
-                        xml += `<w:r>${rPr}<w:t xml:space="preserve">${escapeXml(txt)}</w:t></w:r>`;
-                    }
-                } else if (child.nodeType === Node.ELEMENT_NODE) {
-                    const tag = child.tagName.toUpperCase();
-                    if (tag === "BR") {
-                        xml += `<w:r><w:br/></w:r>`;
-                    } else {
-                        const isB = bold || tag === "B" || tag === "STRONG";
-                        const isI = italic || tag === "I" || tag === "EM";
-                        xml += inlineRunsToWordXml(child, isB, isI);
-                    }
+            let prevEndedWithSpace = true;
+
+            tokens.forEach((tok, idx) => {
+                if (tok.type === "br") {
+                    xml += `<w:r><w:br/></w:r>`;
+                    prevEndedWithSpace = true;
+                    return;
                 }
+                let txt = tok.text.replace(/\s{2,}/g, " ");
+                if (idx === 0) txt = txt.replace(/^\s+/, "");
+                if (idx === tokens.length - 1) txt = txt.replace(/\s+$/, "");
+                if (prevEndedWithSpace) txt = txt.replace(/^\s+/, "");
+                // Hilangkan spasi berlebih sebelum tanda baca penutup kalimat
+                txt = txt.replace(/\s+([.,;:!?])/g, "$1");
+                if (!txt) return;
+
+                prevEndedWithSpace = /\s$/.test(txt);
+                const rPr = `<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="23"/>${tok.bold ? "<w:b/>" : ""}${tok.italic ? "<w:i/>" : ""}</w:rPr>`;
+                xml += `<w:r>${rPr}<w:t xml:space="preserve">${escapeXml(txt)}</w:t></w:r>`;
             });
+
             return xml;
         }
 
