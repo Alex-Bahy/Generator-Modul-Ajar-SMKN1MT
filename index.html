@@ -2750,6 +2750,32 @@ Kembalikan JSON valid dengan struktur persis berikut:
                 wrapper.remove();
             }
         }
+
+        async function downloadActiveAsDocx() {
+            const sheet = document.getElementById("a4DocumentSheet");
+            if (!sheet) return;
+            if (!window.JSZip) {
+                showToast("Library DOCX (JSZip) gagal dimuat. Periksa koneksi internet Anda.", "error");
+                return;
+            }
+            try {
+                showToast("Menyusun file Microsoft Word (.DOCX)...", "info");
+                const d = collectFormData();
+                const def = CurriculumDatabase.documentDefinitions.find(x => x.key === AppState.activeDocTab);
+                const docTitleSlug = AppState.isCompiledView
+                    ? "00_Kompilasi_Perangkat_Ajar"
+                    : `0${def?.num || 1}_${(def?.title || AppState.activeDocTab).replace(/[^a-zA-Z0-9]+/g, "_")}`;
+                const mapelSlug = d.mataPelajaran.replace(/[^a-zA-Z0-9]+/g, "_");
+                const filename = `${docTitleSlug}_${mapelSlug}_SMKN1_Malteng.docx`;
+
+                const docxBlob = await buildRealDocxBlobFromHtml(sheet.innerHTML, d.namaSekolah);
+                triggerBrowserDownload(docxBlob, filename);
+                showToast("File Word (.DOCX) berhasil diunduh dan siap diedit di Microsoft Word!", "success");
+            } catch (err) {
+                showToast(`Gagal membuat file DOCX: ${err.message}`, "error");
+            }
+        }
+
         function buildKopHeaderWordXml(kopEl) {
             const gov = escapeXml(kopEl.querySelector("[data-kop-gov]")?.innerText.trim() || "PEMERINTAH PROVINSI MALUKU • DINAS PENDIDIKAN DAN KEBUDAYAAN");
             const school = escapeXml(kopEl.querySelector("[data-kop-school]")?.innerText.trim() || "SMK NEGERI 1 MALUKU TENGAH");
@@ -2895,12 +2921,15 @@ Kembalikan JSON valid dengan struktur persis berikut:
         function triggerBrowserDownload(blob, filename) {
             const url = URL.createObjectURL(blob);
             const a = document.createElement("a");
+            a.style.display = "none";
             a.href = url;
             a.download = filename;
             document.body.appendChild(a);
             a.click();
-            a.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 2000);
+            setTimeout(() => {
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+            }, 3000);
         }
 
         /**
@@ -2928,7 +2957,7 @@ Kembalikan JSON valid dengan struktur persis berikut:
 </Relationships>`);
 
             zip.folder("word").folder("_rels").file("document.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationships xmlns="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>
   <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>
 </Relationships>`);
@@ -2992,57 +3021,6 @@ Kembalikan JSON valid dengan struktur persis berikut:
                 }
             });
             return xml;
-        }
-
-        function convertHtmlNodesToWordprocessingXml(root) {
-            let out = "";
-            const walk = (el) => {
-                el.childNodes.forEach(node => {
-                    if (node.nodeType !== Node.ELEMENT_NODE) return;
-                    const tag = node.tagName.toUpperCase();
-                    if (tag === "H1" || tag === "H2" || tag === "H3") {
-                        const sz = tag === "H1" ? "28" : tag === "H2" ? "25" : "23";
-                        const color = tag === "H2" ? `<w:color w:val="1E3A8A"/>` : "";
-                        out += `<w:p><w:pPr><w:spacing w:before="200" w:after="100"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="${sz}"/>${color}</w:rPr><w:t>${escapeXml(node.innerText.trim())}</w:t></w:r></w:p>`;
-                    } else if (tag === "P") {
-                        const runs = inlineRunsToWordXml(node);
-                        if (runs) out += `<w:p><w:pPr><w:spacing w:after="110" w:line="276" w:lineRule="auto"/></w:pPr>${runs}</w:p>`;
-                    } else if (tag === "UL" || tag === "OL") {
-                        Array.from(node.children).forEach((li, idx) => {
-                            const bullet = tag === "OL" ? `${idx + 1}. ` : "• ";
-                            const runs = inlineRunsToWordXml(li);
-                            out += `<w:p><w:pPr><w:ind w:left="360"/><w:spacing w:after="60"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="23"/></w:rPr><w:t xml:space="preserve">${bullet}</w:t></w:r>${runs}</w:p>`;
-                        });
-                    } else if (tag === "TABLE") {
-                        out += convertTableToWordXml(node);
-                    } else {
-                        walk(node);
-                    }
-                });
-            };
-            walk(root);
-            return out || `<w:p><w:r><w:t>Perangkat Ajar SMK Negeri 1 Maluku Tengah</w:t></w:r></w:p>`;
-        }
-
-        function convertTableToWordXml(tableEl) {
-            const rows = Array.from(tableEl.querySelectorAll("tr"));
-            if (!rows.length) return "";
-            const isBorderless = (tableEl.getAttribute("style") || "").includes("border: none");
-            const borderXml = isBorderless
-                ? `<w:tblBorders><w:top w:val="none"/><w:left w:val="none"/><w:bottom w:val="none"/><w:right w:val="none"/><w:insideH w:val="none"/><w:insideV w:val="none"/></w:tblBorders>`
-                : `<w:tblBorders><w:top w:val="single" w:sz="6" w:color="475569"/><w:left w:val="single" w:sz="6" w:color="475569"/><w:bottom w:val="single" w:sz="6" w:color="475569"/><w:right w:val="single" w:sz="6" w:color="475569"/><w:insideH w:val="single" w:sz="6" w:color="475569"/><w:insideV w:val="single" w:sz="6" w:color="475569"/></w:tblBorders>`;
-
-            let rowsXml = rows.map(tr => {
-                const cells = Array.from(tr.children).map(cell => {
-                    const isTh = cell.tagName.toUpperCase() === "TH";
-                    const shd = isTh ? `<w:shd w:val="clear" w:color="auto" w:fill="EFF6FF"/>` : "";
-                    const runs = inlineRunsToWordXml(cell, isTh, false) || `<w:r><w:t xml:space="preserve"> </w:t></w:r>`;
-                    return `<w:tc><w:tcPr>${shd}<w:tcMar><w:top w:w="90" w:type="dxa"/><w:bottom w:w="90" w:type="dxa"/><w:left w:w="120" w:type="dxa"/><w:right w:w="120" w:type="dxa"/></w:tcMar></w:tcPr><w:p>${runs}</w:p></w:tc>`;
-                }).join("");
-                return `<w:tr>${cells}</w:tr>`;
-            }).join("");
-
-            return `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/>${borderXml}</w:tblPr>${rowsXml}</w:tbl><w:p/>`;
         }
 
         /**
