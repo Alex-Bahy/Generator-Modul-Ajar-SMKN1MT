@@ -607,8 +607,8 @@
                 <div class="space-y-3">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                            <h3 class="text-sm font-bold text-slate-900">Delapan Dimensi Profil Lulusan</h3>
-                            <p class="text-xs text-slate-500">Pilih dimensi karakter dan kompetensi lulusan yang disasar dalam pembelajaran ini.</p>
+                            <h3 class="text-sm font-bold text-slate-900">Dimensi Profil Lulusan (8 Dimensi)</h3>
+                            <p class="text-xs text-slate-500">Pilih dimensi profil lulusan yang disasar dalam pembelajaran ini.</p>
                         </div>
                         <div class="flex flex-wrap items-center gap-2">
                             <button type="button" id="btnSelectAllDimensi" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition">Pilih Semua</button>
@@ -2059,8 +2059,8 @@ ${engNote}${customNote}`.trim();
             },
 
             async recommendDimensions(d) {
-                const sys = "Anda pakar Kurikulum Merdeka. Pilih 3 hingga 5 dimensi paling relevan dari daftar 8 Dimensi Profil Lulusan. Jawab HANYA JSON array string.";
-                const prompt = `${this.buildSharedContextPrompt(d)}\nDaftar valid: ${JSON.stringify(CurriculumDatabase.dimensiList)}\nOutput JSON: ["...", "..."]`;
+                const sys = "Anda pakar Kurikulum Merdeka. Pilih 3 hingga 5 dimensi paling relevan dari daftar Dimensi Profil Lulusan. Jawab HANYA JSON array string.";
+                const prompt = `${this.buildSharedContextPrompt(d)}\nDaftar Dimensi Profil Lulusan valid: ${JSON.stringify(CurriculumDatabase.dimensiList)}\nOutput JSON: ["...", "..."]`;
                 const raw = await this.callGemini({ systemInstruction: sys, userPrompt: prompt });
                 return JSON.parse(raw.replace(/```json|```/g, "").trim());
             },
@@ -2072,7 +2072,7 @@ ${engNote}${customNote}`.trim();
                     ? `\nKETENTUAN KHUSUS ASESMEN: Buat ${d.jumlahSoal} butir soal lengkap mencakup jenis: ${d.jenisSoal.join(", ")}. Sertakan tabel kisi-kisi, kunci jawaban lengkap, pedoman penskoran (skala 0-100), dan tabel rubrik penilaian analitik.`
                     : "";
 
-                const sys = `Anda adalah penyusun perangkat ajar resmi SMK Negeri 1 Maluku Tengah. Hasilkan konten HTML terstruktur, mendalam, siap pakai untuk guru, dan selaras antardokumen. Jawab HANYA objek JSON valid dengan key yang diminta. Jangan gunakan tag <html>, <head>, atau <body>.`;
+                const sys = `Anda adalah penyusun perangkat ajar resmi SMK Negeri 1 Maluku Tengah. Hasilkan konten HTML terstruktur, mendalam, siap pakai untuk guru, dan selaras antardokumen. Gunakan istilah "Dimensi Profil Lulusan" (bukan Profil Pelajar Pancasila). Jawab HANYA objek JSON valid dengan key yang diminta. Jangan gunakan tag <html>, <head>, atau <body>.`;
                 const prompt = `${this.buildSharedContextPrompt(d)}
 ${chainSummary ? `\nRINGKASAN DOKUMEN SEBELUMNYA AGAR TERINTEGRASI:\n${chainSummary}` : ""}
 ${extraAsesmen}
@@ -3189,7 +3189,7 @@ Kembalikan JSON valid dengan struktur persis berikut:
             if (!grid) return;
             const checks = [
                 "1. Dropdown 16 Mata Pelajaran", "2. 6 Program Keahlian SMK",
-                "3. Formulir Identitas Lengkap", "4. 8 Dimensi Profil Lulusan",
+                "3. Formulir Identitas Lengkap", "4. Dimensi Profil Lulusan",
                 "5. Prinsip Deep Learning (3P)", "6. Pengalaman Belajar (3M)",
                 "7. Kalkulator Alokasi Waktu JP", "8. Upload Referensi Multi-File",
                 "9. Instruksi Khusus AI", "10. Mode Bahasa Inggris & ESP",
